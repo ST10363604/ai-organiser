@@ -1,0 +1,50 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>AI organiser</title>
+<style>
+:root{color-scheme:light dark}body{font:16px/1.5 Verdana,sans-serif;max-width:46rem;margin:auto;padding:1rem}
+textarea{width:100%;height:9rem;box-sizing:border-box;font:inherit}button,input{font:inherit}
+li{list-style:none;border-left:6px solid #888;padding:.4rem .8rem;margin:.5rem 0}
+.high{border-color:#c62828}.medium{border-color:#e0a100}.done{opacity:.5;text-decoration:line-through}
+small{display:block}ul{padding:0}
+</style>
+<h1>What needs you next?</h1>
+<textarea id="notes" placeholder="Paste meeting notes or a voice transcript"></textarea>
+<p><label>Date of these notes <input type="date" id="day"></label> <button id="go">Sort my notes</button></p>
+<p id="msg" role="status"></p>
+<p><label>Show only owner <input id="who" placeholder="everyone"></label></p>
+<div id="board"></div>
+<script>
+const $=id=>document.getElementById(id), iso=d=>d.toLocaleDateString('en-CA');
+$('day').value=iso(new Date());
+const el=(tag,text,parent)=>{const e=document.createElement(tag);e.textContent=text;parent.append(e);return e};
+async function post(url,body){const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const j=await r.json();if(!r.ok)throw Error(j.error);return j}
+async function load(){
+  const all=await (await fetch('/api/actions')).json(), who=$('who').value.toLowerCase();
+  const today=iso(new Date()), week=iso(new Date(Date.now()+7*864e5)), rank={high:0,medium:1,low:2};
+  const bucket=a=>a.done?'Done':!a.owner||!a.due?'Needs an owner or date':a.due<today?'Overdue':a.due==today?'Today':a.due<=week?'Next 7 days':'Later';
+  all.sort((a,b)=>rank[a.priority]-rank[b.priority]||(a.due||'9').localeCompare(b.due||'9'));
+  $('board').textContent='';
+  for(const name of ['Overdue','Today','Needs an owner or date','Next 7 days','Later','Done']){
+    const items=all.filter(a=>bucket(a)==name&&(a.owner||'').toLowerCase().includes(who));
+    if(!items.length)continue;
+    el('h2',`${name} (${items.length})`,$('board'));const ul=el('ul','',$('board'));
+    for(const a of items){
+      const li=el('li','',ul);li.className=a.priority+(a.done?' done':'');
+      const label=el('label','',li),box=el('input','',label);box.type='checkbox';box.checked=!!a.done;
+      label.append(' '+a.task);
+      box.onchange=()=>post('/api/update',{id:a.id,done:box.checked}).then(load);
+      el('small',`${a.priority} priority`,li);
+      for(const [f,type] of [['owner','text'],['due','date']]){
+        const i=el('input','',li);i.type=type;i.value=a[f]||'';i.placeholder='no owner';i.ariaLabel=f;
+        i.onchange=()=>post('/api/update',{id:a.id,[f]:i.value}).then(load);
+      }
+      el('small',(a.verified?'From your notes: ':'Check this, quote not found: ')+a.quote,li);
+    }
+  }
+  if(!all.length)el('p','Nothing here yet. Paste some notes above.',$('board'));
+}
+$('go').onclick=async()=>{$('go').disabled=true;$('msg').textContent='Reading your notes…';
+  try{const r=await post('/api/extract',{notes:$('notes').value,date:$('day').value});
+    $('msg').textContent=`${r.mode}: ${r.found} actions. ${r.summary}`;await load()}
+  catch(e){$('msg').textContent=e.message}$('go').disabled=false};
+$('who').oninput=load;load();
+</script>

@@ -1,0 +1,5 @@
+Side project chat
+- Ayesha will deploy the site on Tuesday.
+- Actually, scrap that: Ayesha will deploy on Thursday instead.
+- We already paid for the domain.
+- Maybe one day we add dark mode?
